@@ -22,7 +22,11 @@
 - (double)getSunLongitude:(int)dayNumber TimeZone:(double)timeZone;
 - (int)getLunarMonth11:(int)yy TimeZone:(double)timeZone;
 - (int)getLeapMonthOffset:(int)a11 TimeZone:(double)timeZone;
+// Dương -> Âm. Trả về @[ngày, tháng, năm, nhuận] (NSString); nhuận = @"1" nếu là tháng nhuận
 - (NSArray *)to_am:(int)dd month:(int)mm year:(int)yy TimeZone:(double)timeZone;
+// YES nếu mảng `am` (kết quả to_am) là ngày dd/mm âm lịch của tháng không nhuận
+- (BOOL)isLunar:(NSArray *)am day:(int)dd month:(int)mm;
+// Âm -> Dương. Trả về @[ngày, tháng, năm]; @[0, 0, 0] nếu ngày âm lịch không tồn tại
 - (NSArray *)to_duong:(int)lunarDay LunaMonth:(int)lunarMonth LunaYear:(int)lunarYear LunaLeap:(int)lunarLeap TimeZone:(double)timeZone;
 - (BOOL)Namnhuan:(int)yy;
 - (int)ByteThang:(int)mm Year:(int)yy;
@@ -39,6 +43,7 @@
 - (BOOL)isTrungThu:(NSDate *)ddate;
 - (NSArray *)CacNgayLe:(int)dd Month:(int)mm Year:(int)yy;
 - (NSArray *)getKiengNen:(int)dd Month:(int)mm Year:(int)yy;
+- (int)TietMonthIndex:(int)dd Month:(int)mm Year:(int)yy;
 - (NSArray *)NgayTruc:(int)dd Month:(int)mm Year:(int)yy;
 - (int)TrucKien:(int)mm;
 - (double)jdAtVST:(int)d Month:(int)m Year:(int)y Hour:(int)hour Minute:(int)min;

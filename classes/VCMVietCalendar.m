@@ -157,6 +157,12 @@
     if (monthStart > dayNumber) {
         monthStart = [self getNewMoonDay:k TimeZone:timeZone];
     }
+    // Hiếm gặp: ước lượng k (theo sóc trung bình) lệch 1 so với sóc thực, khiến điểm sóc k
+    // cũng rơi sau dayNumber (vd 7/5/2054, 9/4/2062) và lunarDay = 0. Lùi thêm một tháng.
+    while (monthStart > dayNumber) {
+        k--;
+        monthStart = [self getNewMoonDay:k TimeZone:timeZone];
+    }
     int a11 = [self getLunarMonth11:yy TimeZone:timeZone];
     int b11 = a11;
     if (a11 >= monthStart) {
@@ -171,7 +177,7 @@
     lunarLeap = 0;
     lunarMonth = diff + 11;
     if (b11 - a11 > 365) {
-        int leapMonthDiff = [self getLunarMonth11:a11 TimeZone:timeZone];
+        int leapMonthDiff = [self getLeapMonthOffset:a11 TimeZone:timeZone];
         if (diff >= leapMonthDiff) {
             lunarMonth = diff + 10;
             if (diff == leapMonthDiff) {
@@ -186,12 +192,17 @@
         lunarYear -= 1;
     }
     
-    NSArray *tmpl = [NSArray arrayWithObjects:[NSString stringWithFormat:@"%d", lunarDay], [NSString stringWithFormat:@"%d", lunarMonth], [NSString stringWithFormat:@"%d", lunarYear], nil];
+    // [ngày, tháng, năm, nhuận] - phần tử thứ 4 là "1" nếu là tháng nhuận, "0" nếu không
     // khi dùng phải đổi lại các objects thành NSInteger
+    NSArray *tmpl = [NSArray arrayWithObjects:[NSString stringWithFormat:@"%d", lunarDay], [NSString stringWithFormat:@"%d", lunarMonth], [NSString stringWithFormat:@"%d", lunarYear], [NSString stringWithFormat:@"%d", lunarLeap], nil];
     return tmpl;
-    
-    //return new short[] { (short) lunarDay, (short) lunarMonth, (short) lunarYear };
-    // return new int[]{lunarDay, lunarMonth, lunarYear, lunarLeap};
+}
+
+// YES nếu ngày dương lịch tương ứng là ngày dd/mm âm lịch của một tháng KHÔNG nhuận
+- (BOOL)isLunar:(NSArray *)am day:(int)dd month:(int)mm {
+    return [[am objectAtIndex:0] intValue] == dd
+        && [[am objectAtIndex:1] intValue] == mm
+        && [[am objectAtIndex:3] intValue] == 0;
 }
 
 - (NSArray *)to_duong:(int)lunarDay LunaMonth:(int)lunarMonth LunaYear:(int)lunarYear LunaLeap:(int)lunarLeap TimeZone:(double)timeZone {
@@ -215,17 +226,21 @@
             leapMonth += 12;
         }
         if (lunarLeap != 0 && lunarMonth != leapMonth) {
-            //return new int[] { 0, 0, 0};
             NSArray *tmp1 = [NSArray arrayWithObjects:@"0", @"0", @"0", nil];
             return tmp1;
         } else if (lunarLeap != 0 || off >= leapOff)
             off += 1;
+    } else if (lunarLeap != 0) {
+        // năm không có tháng nhuận
+        return [NSArray arrayWithObjects:@"0", @"0", @"0", nil];
     }
     
-    int monthStart = [self getNewMoonDay:(k+off) TimeZone:timeZone];// getNewMoonDay(k + off, timeZone);
-    //int[] s = jdToDate(monthStart + lunarDay - 1);
-    //return new int[] { s[0], s[1], s[2] };
-    // return jdToDate(monthStart+lunarDay-1);
+    int monthStart = [self getNewMoonDay:(k+off) TimeZone:timeZone];
+    int monthLength = [self getNewMoonDay:(k+off+1) TimeZone:timeZone] - monthStart; // 29 (thiếu) hoặc 30 (đủ)
+    if (lunarDay < 1 || lunarDay > monthLength) {
+        // ngày không tồn tại, ví dụ 30 của tháng thiếu
+        return [NSArray arrayWithObjects:@"0", @"0", @"0", nil];
+    }
     return [self jdToDate:(monthStart + lunarDay - 1)];
 }
 
@@ -254,32 +269,12 @@
     return 28;
 }
 
+// h: giờ trong ngày (0-23). Giờ Tý: 23:00-00:59, Sửu: 01:00-02:59, ..., Hợi: 21:00-22:59
 - (NSString *)Gio_chi:(int)h {
-    if (h == 23 || (h >= 0 && h <= 1))
-        return @"Tí";
-    else if (h > 1 && h <= 3)
-        return @"Sửu";
-    else if (h > 3 && h <= 5)
-        return @"Dần";
-    else if (h > 5 && h <= 7)
-        return @"Mão";
-    else if (h > 7 && h <= 9)
-        return @"Thìn";
-    else if (h > 9 && h <= 11)
-        return @"Tỵ";
-    else if (h > 11 && h <= 13)
-        return @"Ngọ";
-    else if (h > 13 && h <= 15)
-        return @"Mùi";
-    else if (h > 15 && h <= 17)
-        return @"Thân";
-    else if (h > 17 && h <= 19)
-        return @"Dậu";
-    else if (h > 19 && h <= 21)
-        return @"Tuất";
-    else if (h > 21 && h <= 23)
-        return @"Hợi";
-    return nil;
+    if (h < 0 || h > 23)
+        return nil;
+    NSArray *chi = [NSArray arrayWithObjects:@"Tí", @"Sửu", @"Dần", @"Mão", @"Thìn", @"Tỵ", @"Ngọ", @"Mùi", @"Thân", @"Dậu", @"Tuất", @"Hợi", nil];
+    return [chi objectAtIndex:(((h + 1) / 2) % 12)];
 }
 
 - (NSArray *)Ngay_can_chi:(int)dd Month:(int)mm Year:(int)yy {
@@ -419,12 +414,8 @@
     int year = (int)[weekdayComponents year];
     
     NSArray *ngayAL = [self to_am:day month:month year:year TimeZone:TZ];
-    
-    if ([[ngayAL objectAtIndex:0] intValue] >= 1 && [[ngayAL objectAtIndex:0] intValue] <= 3 && [[ngayAL objectAtIndex:1] intValue] == 1) {
-        return YES;
-    }
-    
-    return NO;
+
+    return [self isLunar:ngayAL day:1 month:1] || [self isLunar:ngayAL day:2 month:1] || [self isLunar:ngayAL day:3 month:1];
 }
 
 - (BOOL)isTetDL:(NSDate *)ddate
@@ -452,54 +443,44 @@
     int year = (int)[weekdayComponents year];
     
     NSArray *ngayAL = [self to_am:day month:month year:year TimeZone:TZ];
-    
-    if ([[ngayAL objectAtIndex:0] intValue] == 15 && [[ngayAL objectAtIndex:1] intValue] == 8) {
-        return YES;
-    }
-    
-    return NO;
+
+    return [self isLunar:ngayAL day:15 month:8];
 }
 
 - (NSArray *)CacNgayLe:(int)dd Month:(int)mm Year:(int)yy {
     NSMutableArray *arrNgayLes = [[NSMutableArray alloc] init];
     
-    // am lich
+    // am lich (các ngày lễ âm lịch không tính trong tháng nhuận)
     NSArray *Ngayle = [self to_am:dd month:mm year:yy TimeZone:TZ];
-    
-    if ([[Ngayle objectAtIndex:0] intValue] == 10 && [[Ngayle objectAtIndex:1] intValue] == 3)
-        [arrNgayLes addObject:kSDayGioToHungVuong]; //Parameter.NgayLeTet[17];// gio to hung vuong
-    if ([[Ngayle objectAtIndex:0] intValue] == 15 && [[Ngayle objectAtIndex:1] intValue] == 1) {
+
+    if ([self isLunar:Ngayle day:10 month:3])
+        [arrNgayLes addObject:kSDayGioToHungVuong]; // gio to hung vuong
+    if ([self isLunar:Ngayle day:15 month:1])
         [arrNgayLes addObject:kSDayTetNguyenTieu]; // Ram thang gieng - tet nguyen tieu
-    }
-    if ([[Ngayle objectAtIndex:0] intValue] == 3 & [[Ngayle objectAtIndex:1] intValue] == 3) {
+    if ([self isLunar:Ngayle day:3 month:3])
         [arrNgayLes addObject:kSDayTetHanThuc]; // tet han thuc
-    }
-    if ([[Ngayle objectAtIndex:0] intValue] == 14 & [[Ngayle objectAtIndex:1] intValue] == 4) {
+    if ([self isLunar:Ngayle day:14 month:4])
         [arrNgayLes addObject:kSDayTetKhmer]; // tet dan toc Khmer
-    }
-    if ([[Ngayle objectAtIndex:0] intValue] == 15 & [[Ngayle objectAtIndex:1] intValue] == 7) {
+    if ([self isLunar:Ngayle day:15 month:4])
+        [arrNgayLes addObject:kSDayLePhatDan]; // le Phat Dan
+    if ([self isLunar:Ngayle day:15 month:7])
         [arrNgayLes addObject:kSDayLeVuLan]; // le Vulan - Xa toi vong nhan
-    }
-    if ([[Ngayle objectAtIndex:0] intValue] == 1 & [[Ngayle objectAtIndex:1] intValue] == 8) {
+    if ([self isLunar:Ngayle day:1 month:8])
         [arrNgayLes addObject:kSDayLeHoiKate]; // le hoi Kate
-    }
-    if ([[Ngayle objectAtIndex:0] intValue] == 9 & [[Ngayle objectAtIndex:1] intValue] == 9) {
+    if ([self isLunar:Ngayle day:9 month:9])
         [arrNgayLes addObject:kSDayTetTrungCuu]; // tet trung cuu
-    }
-    if ([[Ngayle objectAtIndex:0] intValue] == 10 & [[Ngayle objectAtIndex:1] intValue] == 10) {
+    if ([self isLunar:Ngayle day:10 month:10])
         [arrNgayLes addObject:kSDayTetTrungThap]; // tet trung thap
-    }
-    if ([[Ngayle objectAtIndex:0] intValue] == 9 & [[Ngayle objectAtIndex:1] intValue] == 8) {
+    if ([self isLunar:Ngayle day:9 month:8])
         [arrNgayLes addObject:kSDayHoiChoiTrau]; // hoi Choi trau do son
-    }
-    if ([[Ngayle objectAtIndex:0] intValue] == 5 && [[Ngayle objectAtIndex:1] intValue] == 5)
-        [arrNgayLes addObject:kSDayTetDoanNgo]; //Parameter.NgayLeTet[18];// Diệt Sâu Bọ
-    if ([[Ngayle objectAtIndex:0] intValue] == 15 && [[Ngayle objectAtIndex:1] intValue] == 8)
-        [arrNgayLes addObject:kSDayTrungThu]; //Parameter.NgayLeTet[19];// tet trung thu
-    if ([[Ngayle objectAtIndex:0] intValue] == 23 && [[Ngayle objectAtIndex:1] intValue] == 12)
-        [arrNgayLes addObject:kSDayTaoQuanVeTroi]; //Parameter.NgayLeTet[20];// ong tao chau troi
-    if ([[Ngayle objectAtIndex:0] intValue] >= 1 && [[Ngayle objectAtIndex:0] intValue] <= 3 && [[Ngayle objectAtIndex:1] intValue] == 1)
-        [arrNgayLes addObject:kSDayTetNguyenDan]; //Parameter.NgayLeTet[21];// tet nguyen dan
+    if ([self isLunar:Ngayle day:5 month:5])
+        [arrNgayLes addObject:kSDayTetDoanNgo]; // Diệt Sâu Bọ
+    if ([self isLunar:Ngayle day:15 month:8])
+        [arrNgayLes addObject:kSDayTrungThu]; // tet trung thu
+    if ([self isLunar:Ngayle day:23 month:12])
+        [arrNgayLes addObject:kSDayTaoQuanVeTroi]; // ong tao chau troi
+    if ([self isLunar:Ngayle day:1 month:1] || [self isLunar:Ngayle day:2 month:1] || [self isLunar:Ngayle day:3 month:1])
+        [arrNgayLes addObject:kSDayTetNguyenDan]; // tet nguyen dan
     
     if (dd == 1 && mm == 1)
         [arrNgayLes addObject:kSDayTetDuongLich]; //Parameter.NgayLeTet[0];// tét duong lich
@@ -532,8 +513,8 @@
         [arrNgayLes addObject:kSDayPhuNuVN]; //Parameter.NgayLeTet[12];// ngay phu nu VN
     if (dd == 13 && mm == 10)
         [arrNgayLes addObject:kSDayDoanhNhanVN]; // Parameter.NgayLeTet[13];// Ngày doanh nhân Việt Nam
-    if (dd == 30 && mm == 10)
-        [arrNgayLes addObject:kSDayHalloween]; // Parameter.NgayLeTet[14];// ngay halloween
+    if (dd == 31 && mm == 10)
+        [arrNgayLes addObject:kSDayHalloween]; // ngay halloween
     if (dd == 20 && mm == 11)
         [arrNgayLes addObject:kSDayNhaGiaoVN]; // Parameter.NgayLeTet[15];// ngay nha giao viet nam
     if (dd == 19 && mm == 8) {
@@ -603,56 +584,41 @@
                                         @"Ta vẫn có thể thực hiện các công việc như: Cung cấp sửa chữa lắp đặt ống nước. Dời nhà cũ qua nhà mới. Đặt bàn thờ. Đem tiền gửi nhà Bank. Gieo hạt trồng cây. Làm đường sá. Phá cây lấp đất trồng trọt. Thu tiền - đòi nợ. Tiếp thị quảng cáo hàng hóa.",
                                         nil];
     
-    if (([[toAm objectAtIndex:1] intValue] == 1 && jd == 0) || ([[toAm objectAtIndex:1] intValue] == 2 && jd == 3)
-        || ([[toAm objectAtIndex:1] intValue] == 3 && jd == 6) || ([[toAm objectAtIndex:1] intValue] == 4 && jd == 9)
-        || ([[toAm objectAtIndex:1] intValue] == 5 && jd == 1) || ([[toAm objectAtIndex:1] intValue] == 6 && jd == 4)
-        || ([[toAm objectAtIndex:1] intValue] == 7 && jd == 7) || ([[toAm objectAtIndex:1] intValue] == 8 && jd == 10)
-        || ([[toAm objectAtIndex:1] intValue] == 9 && jd == 0) || ([[toAm objectAtIndex:1] intValue] == 10 && jd == 2)
-        || ([[toAm objectAtIndex:1] intValue] == 11 && jd == 5) || ([[toAm objectAtIndex:1] intValue] == 8 && jd == 11))
+    // Vãng Vong: tháng 1 Dần, 2 Tỵ, 3 Thân, 4 Hợi, 5 Mão, 6 Ngọ, 7 Dậu, 8 Tý, 9 Thìn, 10 Mùi, 11 Tuất, 12 Sửu
+    // (chỉ số chi tính từ Dần = 0)
+    static const int vangVong[12] = { 0, 3, 6, 9, 1, 4, 7, 10, 2, 5, 8, 11 };
+    int thangAL = [[toAm objectAtIndex:1] intValue];
+    if (thangAL >= 1 && thangAL <= 12 && jd == vangVong[thangAL - 1])
         return [NSArray arrayWithObjects:@"Có sao xấu là Vãng Vong là ngày trăm sự đều kỵ. Kỵ nhất là xuất hành.",
                                         @"Gieo hạt trồng cây. Làm đường sá. Phá cây lấp đất trồng trọt. Thu tiền - đòi nợ. Dọn dẹp nhà cửa. Gieo mạ. Hội họp bạn bè.",
-                                        nil];
-    
-    if (([[toAm objectAtIndex:1] intValue] == 1 && jd == 0) || ([[toAm objectAtIndex:1] intValue] == 2 && jd == 3)
-        || ([[toAm objectAtIndex:1] intValue] == 3 && jd == 6) || ([[toAm objectAtIndex:1] intValue] == 4 && jd == 9)
-        || ([[toAm objectAtIndex:1] intValue] == 5 && jd == 1) || ([[toAm objectAtIndex:1] intValue] == 6 && jd == 4)
-        || ([[toAm objectAtIndex:1] intValue] == 7 && jd == 7) || ([[toAm objectAtIndex:1] intValue] == 8 && jd == 10)
-        || ([[toAm objectAtIndex:1] intValue] == 9 && jd == 0) || ([[toAm objectAtIndex:1] intValue] == 10 && jd == 2)
-        || ([[toAm objectAtIndex:1] intValue] == 11 && jd == 5) || ([[toAm objectAtIndex:1] intValue] == 8 && jd == 11))
-        return [NSArray arrayWithObjects:@"Có sao xấu là Vãng Vong là ngày trăm sự đều phải kỵ. Kỵ nhất là xuất hành.",
-                                        @"Gieo hạt trồng cây. Làm đường sá. Phá cây lấp đất trồng trọt. Thu tiền đòi nợ. Dọn dẹp nhà cửa. Gieo mạ. Hội họp bạn bè.",
                                         nil];
     
     return [self NgayTruc:dd Month:mm Year:yy];//NgayTruc(dd, mm, yy);
 }
 
+// Chỉ số chi của tháng tiết khí (Dần = 0, bắt đầu từ Lập xuân; Mão = 1 từ Kinh trập; ...)
+// Ngày giao tiết được tính vào tháng mới (lấy kinh độ Mặt Trời lúc cuối ngày, giờ VN)
+- (int)TietMonthIndex:(int)dd Month:(int)mm Year:(int)yy {
+    int dayNumber = [self jdFromDate:dd month:mm year:yy];
+    double L = [self SunLongitude:(dayNumber + 0.5 - TZ / 24)];
+    double fromLapXuan = L - 315;
+    if (fromLapXuan < 0)
+        fromLapXuan += 360;
+    return [self INT:(fromLapXuan / 30)] % 12;
+}
+
 - (NSArray *)NgayTruc:(int)dd Month:(int)mm Year:(int)yy {
-    int truckien = [self TrucKien:mm];// TrucKien(mm);
+    // Trực Kiến rơi vào ngày có chi trùng với chi của tháng tiết khí,
+    // các trực tiếp theo lần lượt: Trừ, Mãn, Bình, Định, Chấp, Phá, Nguy, Thành, Thu, Khai, Bế
+    int truckien = [self TietMonthIndex:dd Month:mm Year:yy];
     int jd = ([self jdFromDate:dd month:mm year:yy] + 11) % 12;
-    if (truckien == jd)
-        return [NSArray arrayWithObjects:@"Đây là ngày Trực Kiến là ngày tốt tuy nhiên nên tránh động thổ.",
-                                        @"Tốt nhất nên làm những việc nhỏ như khởi công xây dựng. Kiến tạo và đào móng. Tốt với xuất hành hay giá thú.",
-                                        nil];
-    
-    int i = 0;
-    if (truckien != 0)
-        i = 1;
-    
-    while (true) {
-        if (truckien == 11) {
-            truckien = 0;
-            continue;
-        }
-        if (truckien == jd)
-            break;
-        truckien++;
-        i++;
-        
-        if (truckien == jd)
-            break;
-    }
-    
+    int i = ((jd - truckien) % 12 + 12) % 12;
+
     switch (i) {
+		case 0:
+			return [NSArray arrayWithObjects:@"Đây là ngày Trực Kiến là ngày tốt tuy nhiên nên tránh động thổ.",
+                                            @"Tốt nhất nên làm những việc nhỏ như khởi công xây dựng. Kiến tạo và đào móng. Tốt với xuất hành hay giá thú.",
+                                            nil];
 		case 1:
 			return [NSArray arrayWithObjects:@"Đây là ngày Trực Trừ là ngày bình thường nên tránh cầu tài. Xuất vốn. Cho vay nợ",
                                             @"Nên chữa bệnh. Hốt thuốc hoặc bắt kẻ gian.",
@@ -701,6 +667,8 @@
     return [NSArray arrayWithObjects:@"", @"", nil];
 }
 
+// Xấp xỉ chi tháng theo tháng dương lịch (sai trong vài ngày đầu mỗi tháng, trước ngày giao tiết).
+// NgayTruc dùng TietMonthIndex thay cho hàm này.
 - (int)TrucKien:(int)mm {
     if (mm == 2)
         return 0;// dần
@@ -966,10 +934,7 @@
 			return 31;
 			
 		case 2:
-			if(year%4==0 && year%100!=0)
-				return 29;
-			else
-				return 28;
+			return [self Namnhuan:year] ? 29 : 28;
 		case 4:
 		case 6:
 		case 9:
