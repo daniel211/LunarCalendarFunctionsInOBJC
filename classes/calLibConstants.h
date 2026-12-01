@@ -51,9 +51,9 @@
 #define kSDayQuocKhanhVN        @"Ngày Quốc Khánh Việt Nam\n(2/9/1945)"  // 2/9 dl
 #define kSDayPhuNuVN            @"Ngày Phụ Nữ Việt Nam" // 20/10 dl
 #define kSDayDoanhNhanVN        @"Ngày Doanh Nhân Việt Nam" //
-#define kSDayHalloween          @"Ngày Halloween" // 30/10
-#define kSDayNhaGiaoVN          @"Ngày Nhà Giáo Việt Nam" // 21/11
-#define kSDayGiangSinh          @"Lễ Giáng Sinh" // 24/12
+#define kSDayHalloween          @"Ngày Halloween" // 31/10
+#define kSDayNhaGiaoVN          @"Ngày Nhà Giáo Việt Nam" // 20/11
+#define kSDayGiangSinh          @"Lễ Giáng Sinh" // 25/12
 #define kSDayGioToHungVuong     @"Ngày Giỗ Tổ Hùng Vương" // 10/3 al
 #define kSDayTetDoanNgo         @"Tết Đoan Ngọ (Diệt Sâu Bọ)" // 5/5 al
 #define kSDayTrungThu           @"Tết Trung Thu"    // 15/8 al
